@@ -1,0 +1,136 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache/
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+
+# Jupyter / editor / OS cache
+.ipynb_checkpoints/
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environments and local secrets
+.env
+.venv/
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+.python-version
+local_settings.py
+
+# Type checkers
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+
+# Documentation builds
+/site
+docs/_build/
+
+# TextComp experiment outputs: never commit generated runs/checkpoints/logs.
+exps/
+exps_few/
+outputs/
+outputs-*/
+outputs*/
+runs/
+wandb/
+tensorboard/
+lightning_logs/
+retrieval_results/
+visualization_comparison/
+gradcam_output/
+gradcam_resnet_output/
+Coviar/exp/
+Coviar/visualization/
+
+# Model weights and checkpoints
+*.pt
+*.pth
+*.pth.tar
+*.ckpt
+*.safetensors
+*.onnx
+
+# Generated logs, predictions, metrics, arrays, caches
+*.log
+log.txt
+*.out
+*.err
+*_predictions.txt
+*_predictions.csv
+predictions.txt
+*_per_class*.csv
+*_iadf_weights*.csv
+comparison_report_*.csv
+*_profile.json
+*.npy
+*.npz
+*.pkl
+*.pickle
+*.lmdb
+*.mdb
+
+# Large/local compressed archives and temporary backups
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.rar
+*.7z
+*.backup
+*.backup_*
+*.bak
+
+# Local dataset/checkpoint locations, if created inside the repo by mistake
+data/
+datasets_local/
+checkpoints/
+pretrained/
