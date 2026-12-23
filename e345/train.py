@@ -38,16 +38,29 @@ def main():
     train = data(d,out,cfg,'fit')
     dev = data(d,out,cfg,'dev')
     sampler = DistributedSampler(train,seed=seed)
+    cpus = sorted(os.sched_getaffinity(0))
+    def worker_init(i):
+        # Restore each loader worker to a different CPU within our inherited allocation.
+        os.sched_setaffinity(0,{cpus[(r*cfg['workers']+i)%len(cpus)]})
     def loader(ds,batch,**kw):
         return DataLoader(ds,batch_size=batch,num_workers=cfg['workers'],pin_memory=True,
-                          prefetch_factor=1,**kw)
+                          prefetch_factor=2,worker_init_fn=worker_init,**kw)
     class Repeat:
         def __iter__(self):
             for idx in sampler:
                 yield from [idx]*views
         def __len__(self):
             return len(sampler)*views
-    train_dl = loader(train,bs*views,sampler=Repeat())
+    train_dl = loader(train,views,sampler=Repeat())
+    def batches():
+        pending = []
+        for item in train_dl:
+            pending.append([x.cuda(non_blocking=True) for x in item[:4]])
+            if len(pending)==bs:
+                yield [torch.cat(col) for col in zip(*pending)]
+                pending.clear()
+        if pending:
+            yield [torch.cat(col) for col in zip(*pending)]
     def shard(ds):
         return loader(Subset(ds,range(r,len(ds),2)),32)
     dev_dl = shard(dev)
@@ -55,7 +68,7 @@ def main():
                            if p.requires_grad and k.startswith('enc.')==backbone],lr=lr)
               for backbone,lr in [(True,cfg[d]['lr']),(False,cfg['head_lr'])]]
     opt = torch.optim.AdamW(groups,weight_decay=cfg['weight_decay'],fused=True)
-    steps = len(train_dl)
+    steps = math.ceil(len(train_dl)/bs)
     warm = cfg['warmup']*steps
     def factor(i):
         if i<warm:
@@ -108,7 +121,7 @@ def main():
         t0 = time.time()
         torch.cuda.reset_peak_memory_stats()
         totals = torch.zeros(2,device='cuda')
-        for j,batch in enumerate(train_dl):
+        for j,batch in enumerate(batches()):
             x,y = unpack(batch)
             opt.zero_grad(set_to_none=True)
             with torch.autocast('cuda',torch.bfloat16):
