@@ -106,4 +106,3 @@ class Model(nn.Module):
         s = (v @ self.text.T).transpose(1,2).float()*self.scale
         b,w = self.fuse(v,s)
         return b,s,w,v
-
