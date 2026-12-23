@@ -8,7 +8,8 @@ from sklearn.metrics import silhouette_score
 
 
 def read(out, part):
-    shards = [np.load(out/f'{part}_{i}.npz') for i in range(2)]
+    shards = [np.load(out/f'{part}_{i}.npz') for i in range(
+        int((out/'world.txt').read_text()) if (out/'world.txt').exists() else 2)]
     a = {k:np.concatenate([s[k] for s in shards]) for k in shards[0]}
     manifest = {x.split()[0]+'.mp4':int(x.split()[-1])
                 for x in (out/f'{part}.txt').read_text().splitlines()}
