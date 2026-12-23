@@ -1,0 +1,7 @@
+{
+  "seed":1024, "split":1, "segments":8, "size":224, "workers":24, "videos_per_rank":51, "views":8,
+  "warmup":3, "weight_decay":0.05, "smoothing":0.1, "head_lr":0.0001,
+  "clip":"~/gmk/CLIP-models/ViT-B-16.pt",
+  "hmdb51":{"root":"~/action_data/hmdb51/mpeg4_videos","classes":51,"epochs":20,"lr":0.000005},
+  "ucf101":{"root":"~/action_data/UCF101/Cucf101","classes":101,"epochs":25,"lr":0.00001}
+}

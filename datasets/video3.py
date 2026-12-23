@@ -138,7 +138,8 @@ class Video_dataset(data.Dataset):
                  image_tmpl='img_{:05d}.jpg', transform=None,
                  random_shift=True, test_mode=False,
                  index_bias=1, dense_sample=False, test_clips=3,
-                 num_sample=1, accumulate = True):
+                 num_sample=1, accumulate = True, indexed_aligned=False):
+        self.indexed_aligned = indexed_aligned
 
         self.root_path = root_path
         self.list_file = list_file
@@ -349,7 +350,7 @@ class Video_dataset(data.Dataset):
 
     def __getitem__(self, index):
             # 测试模式和训练模式的数据获取逻辑
-        if not self.test_mode:
+        if not self.test_mode and not self.indexed_aligned:
             video_record = random.choice(self.video_list)
             video_path = os.path.join(self.root_path, video_record.path)
             label = video_record.label
@@ -409,7 +410,8 @@ class Video_dataset(data.Dataset):
             if iframe is None:
                 iframe = np.zeros((256, 256, 3))
             else:
-                iframe = color_aug(iframe)
+                if not (self.indexed_aligned and self.test_mode):
+                    iframe = color_aug(iframe)
                 iframe = iframe[..., ::-1] # BGR to RGB
 
             frames_iframe.append(iframe)
@@ -420,8 +422,14 @@ class Video_dataset(data.Dataset):
         # 核心修复 3：引入独立数据增强逻辑 (来自 video3.py)
         # ==========================================
         if isinstance(self.transform, dict):
+            if self.indexed_aligned:
+                rng = random.getstate()
             frames_iframe = self.transform['iframe'](frames_iframe)
+            if self.indexed_aligned:
+                random.setstate(rng)
             frames_mv = self.transform['mv'](frames_mv)
+            if self.indexed_aligned:
+                random.setstate(rng)
             frames_residual = self.transform['residual'](frames_residual)
         else:
             # 兼容普通 Compose 
