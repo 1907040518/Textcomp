@@ -22,11 +22,11 @@ def main(out):
     torch.cuda.set_device(r)
     cfg = json.loads((out/'config.json').read_text())
     m = Model(cfg,out).cuda().eval()
-    m.load_state_dict(torch.load(out/'best.pt',map_location='cpu',weights_only=True))
+    m.load_state_dict(torch.load(out/('final.pt' if cfg.get('full_train') else 'best.pt'),map_location='cpu',weights_only=True))
     ds = data(out.name,out,cfg,'test')
     ids = np.random.default_rng(1024).permutation(len(ds))[:400][r::2]
     dl = DataLoader(Subset(ds,ids),batch_size=1,num_workers=4)
-    rows = list(csv.DictReader((out/'E3.csv').open()))
+    rows = [] if cfg.get('full_train') else list(csv.DictReader((out/'E3.csv').open()))
     modes = [('B',None,None),('Bp',None,None)]
     modes.extend((row['method'],float(row['param']),float(row['threshold'] or 0))
                  for row in rows if row['method']!='fixed' or int(row['param'])<=20)
@@ -35,7 +35,7 @@ def main(out):
     prefix = 'latency'
     if os.environ.get('SUITE')=='E5':
         prefix = 'sharing_latency'
-        modes = [('B',None,None)]
+        modes = [('B',None,None),('Bp',None,None)]
         for g in [1,2,4,8,16,32,cfg[out.name]['classes']]:
             with np.load(out/f'groups_{g}.npz') as a:
                 groups[g] = torch.as_tensor(a['centers'][a['ids']],device='cuda',dtype=torch.float32)

@@ -23,15 +23,19 @@ def prepare(d, out, cfg):
     def split(rows, fraction):
         return train_test_split(rows, test_size=fraction, random_state=cfg['seed'],
                                 stratify=labels(rows))
-    rest, cal = split(train, .10)
-    fit, dev = split(rest, 1/9)
+    if cfg.get('full_train'):
+        splits = dict(fit=train,test=test)
+    else:
+        rest, cal = split(train, .10)
+        fit, dev = split(rest, 1/9)
+        splits = dict(fit=fit, dev=dev, cal=cal, test=test)
     ids = [x.split()[0] for x in train + test]
     assert len(set(ids)) == len(ids)
     root = Path(cfg[d]['root']).expanduser()
     for i in ids:
         if not (root / (i+'.mp4')).is_file():
             raise FileNotFoundError(i)
-    for name, rows in dict(fit=fit, dev=dev, cal=cal, test=test).items():
+    for name, rows in splits.items():
         assert set(labels(rows)) == set(range(cfg[d]['classes']))
         (out / (name+'.txt')).write_text('\n'.join(rows)+'\n')
         print(name, len(rows))

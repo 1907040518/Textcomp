@@ -22,7 +22,13 @@ def main():
     dist.init_process_group('nccl',device_id=torch.device('cuda',r))
     assert dist.get_world_size()==2
     cfg = json.loads(Path('e345/config.json').read_text())
+    full = '--full-train' in sys.argv
+    if full:
+        cfg['full_train'] = True
+        cfg['selection'] = 'final epoch'
     out = Path(os.environ['RUN'])/d
+    if (out/'config.json').exists():
+        assert json.loads((out/'config.json').read_text())==cfg, 'Use a fresh run directory'
     seed = cfg['seed']
     bs = cfg['videos_per_rank']
     views = cfg['views']
@@ -36,7 +42,7 @@ def main():
     model = Model(cfg,out).cuda()
     ddp = DDP(model,device_ids=[r])
     train = data(d,out,cfg,'fit')
-    dev = data(d,out,cfg,'dev')
+    dev = data(d,out,cfg,'test' if full else 'dev')
     sampler = DistributedSampler(train,seed=seed)
     cpus = sorted(os.sched_getaffinity(0))
     def worker_init(i):
@@ -63,7 +69,7 @@ def main():
             yield [torch.cat(col) for col in zip(*pending)]
     def shard(ds):
         return loader(Subset(ds,range(r,len(ds),2)),32)
-    dev_dl = shard(dev)
+    dev_dl = None if full else shard(dev)
     groups = [dict(params=[p for k,p in model.named_parameters()
                            if p.requires_grad and k.startswith('enc.')==backbone],lr=lr)
               for backbone,lr in [(True,cfg[d]['lr']),(False,cfg['head_lr'])]]
@@ -139,25 +145,27 @@ def main():
                       'elapsed',round(time.time()-t0,2))
             del x,y,b,loss
         dist.all_reduce(totals)
-        acc = evaluate(dev_dl)
+        acc = None if full else evaluate(dev_dl)
         peak = torch.zeros(2,device='cuda')
         peak[r] = torch.cuda.max_memory_allocated()/2**30
         dist.all_reduce(peak)
         if not r:
-            if acc>best:
+            if not full and acc>best:
                 best = acc
                 save(model.state_dict(),out/'best.pt')
             save(dict(model=model.state_dict(),optimizer=opt.state_dict(),scheduler=sched.state_dict(),
                       epoch=e+1,best=best,config=cfg,revision=revision),out/'last.pt')
-            row = [e+1,(totals[0]/totals[1]).item(),acc,best,time.time()-t0,*peak.tolist()]
+            if full and e+1==epochs:
+                save(model.state_dict(),out/'final.pt')
+            row = [e+1,(totals[0]/totals[1]).item(),acc,None if full else best,time.time()-t0,*peak.tolist()]
             print('metrics',row)
             with (out/'metrics.csv').open('a') as f:
                 print(*row,sep=',',file=f)
         dist.barrier()
-    model.load_state_dict(torch.load(out/'best.pt',map_location='cpu',weights_only=True))
+    model.load_state_dict(torch.load(out/('final.pt' if full else 'best.pt'),map_location='cpu',weights_only=True))
     if not r:
         np.save(out/'text.npy',model.text.cpu().numpy())
-    for part in ['fit','dev','cal','test']:
+    for part in (['fit','test'] if full else ['fit','dev','cal','test']):
         ds = data(d,out,cfg,part)
         if part=='fit':
             ds.test_mode=True

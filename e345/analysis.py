@@ -39,6 +39,8 @@ def rank(a):
 
 
 def analyze(out):
+    if (out/'config.json').is_file() and json.loads((out/'config.json').read_text()).get('full_train'):
+        return full_analysis(out)
     fit,dev,cal,test = [read(out,s) for s in ['fit','dev','cal','test']]
     assert len(set.union(*(set(a['ids']) for a in (fit,dev,cal,test)))) == sum(
         len(a['ids']) for a in (fit,dev,cal,test))
@@ -79,6 +81,23 @@ def analyze(out):
         evaluate('APS_cap20',eps,k.clip(1,20),t)
     write(out,'E3.csv',rows)
     np.savez(out/'candidates.npz',ids=test['ids'],truth_rank=pos+1,**sizes)
+    sharing(out,fit,test,acc,b,n,c)
+
+
+def full_analysis(out):
+    fit,test = [read(out,s) for s in ['fit','test']]
+    assert not set(fit['ids']).intersection(test['ids'])
+    y = test['labels']
+    b = test['B']
+    n,c = b.shape
+    def acc(z):
+        top = np.argsort(-z,axis=1,kind='stable')[:,:5]
+        return dict(top1=float((top[:,0]==y).mean()),top5=float((top==y[:,None]).any(1).mean()))
+    write(out,'E4.csv',[dict(model=k,**acc(test[k])) for k in ['B','Bp']])
+    sharing(out,fit,test,acc,b,n,c)
+
+
+def sharing(out,fit,test,acc,b,n,c):
     w = fit['weights'].mean(0,dtype=np.float64)
     np.save(out/'W.npy',w)
     sv = np.linalg.svd(w-w.mean(0),compute_uv=False)
@@ -99,7 +118,7 @@ def analyze(out):
         rows.append(dict(group=g,silhouette=sil,variance=((w-approx)**2).sum(1).mean(),**acc(z)))
         np.savez(out/f'groups_{g}.npz',ids=ids,centers=centers)
     write(out,'E5.csv',rows)
-    print('Verified E3-E5',out,n,c)
+    print('Verified sharing',out,n,c)
 
 
 if __name__=='__main__':
