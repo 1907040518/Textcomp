@@ -20,15 +20,11 @@ def main():
     r = int(os.environ['LOCAL_RANK'])
     torch.cuda.set_device(r)
     dist.init_process_group('nccl',device_id=torch.device('cuda',r))
-    world = dist.get_world_size()
-    assert world in (2,6)
-    replicas = world//2
+    assert dist.get_world_size()==2
     cfg = json.loads(Path('e345/config.json').read_text())
     out = Path(os.environ['RUN'])/d
     seed = cfg['seed']
-    assert cfg['videos_per_rank'] % replicas == 0
-    bs = cfg['videos_per_rank']//replicas
-    workers = cfg['workers']//replicas
+    bs = cfg['videos_per_rank']
     views = cfg['views']
     epochs = cfg[d]['epochs']
     if r==0:
@@ -41,20 +37,20 @@ def main():
     ddp = DDP(model,device_ids=[r])
     train = data(d,out,cfg,'fit')
     dev = data(d,out,cfg,'dev')
-    sampler = DistributedSampler(train,num_replicas=2,rank=r//replicas,seed=seed)
+    sampler = DistributedSampler(train,seed=seed)
     cpus = sorted(os.sched_getaffinity(0))
     def worker_init(i):
         # Restore each loader worker to a different CPU within our inherited allocation.
-        os.sched_setaffinity(0,{cpus[(r*workers+i)%len(cpus)]})
+        os.sched_setaffinity(0,{cpus[(r*cfg['workers']+i)%len(cpus)]})
     def loader(ds,batch,**kw):
-        return DataLoader(ds,batch_size=batch,num_workers=workers,pin_memory=True,
+        return DataLoader(ds,batch_size=batch,num_workers=cfg['workers'],pin_memory=True,
                           prefetch_factor=2,worker_init_fn=worker_init,**kw)
     class Repeat:
         def __iter__(self):
-            for idx in list(sampler)[r%replicas::replicas]:
+            for idx in sampler:
                 yield from [idx]*views
         def __len__(self):
-            return len(range(r%replicas,len(sampler),replicas))*views
+            return len(sampler)*views
     train_dl = loader(train,views,sampler=Repeat())
     def batches():
         pending = []
@@ -66,7 +62,7 @@ def main():
         if pending:
             yield [torch.cat(col) for col in zip(*pending)]
     def shard(ds):
-        return loader(Subset(ds,range(r,len(ds),world)),32)
+        return loader(Subset(ds,range(r,len(ds),2)),32)
     dev_dl = shard(dev)
     groups = [dict(params=[p for k,p in model.named_parameters()
                            if p.requires_grad and k.startswith('enc.')==backbone],lr=lr)
@@ -111,18 +107,11 @@ def main():
             arrays['Bp'] = arrays['scores'].mean(-1)
             np.savez(out/f'{part}_{r}.npz',**arrays)
         return (counts[0]/counts[1]).item()
-    metrics = out/'metrics.csv'
     if not r:
-        if world==6:
-            metrics = out/'metrics6.csv'
-            (out/'ddp6.json').write_text(json.dumps(dict(start_epoch=start+1,
-                devices=os.environ['CUDA_VISIBLE_DEVICES'], videos_per_rank=bs,
-                workers=workers,views=views,revision=revision)))
         print('revision',revision,'params',sum(p.numel() for p in model.parameters()),
               'steps',steps,'per_gpu',bs,'views',views,'resume',start)
-        if not start or not metrics.exists():
-            metrics.write_text('epoch,loss,dev_top1,best,seconds,'+
-                               ','.join(f'peak_GiB_{i}' for i in range(world))+'\n')
+        if not start:
+            (out/'metrics.csv').write_text('epoch,loss,dev_top1,best,seconds,peak_GiB_0,peak_GiB_1\n')
     for e in range(start,epochs):
         torch.manual_seed(seed+100*e+r)
         random.seed(seed+100*e+r)
@@ -138,12 +127,7 @@ def main():
             with torch.autocast('cuda',torch.bfloat16):
                 b = ddp(x)[0]
                 loss = F.cross_entropy(b,y,label_smoothing=cfg['smoothing'])
-            # Keep the same global tail batch even if local counts differ.
-            if j+1==steps and replicas>1:
-                tail = 2*len(sampler) - j*world*bs
-                (loss*(world*len(y)/(tail*views))).backward()
-            else:
-                loss.backward()
+            loss.backward()
             norm = torch.nn.utils.clip_grad_norm_(model.parameters(),1.,error_if_nonfinite=True)
             opt.step()
             sched.step()
@@ -156,7 +140,7 @@ def main():
             del x,y,b,loss
         dist.all_reduce(totals)
         acc = evaluate(dev_dl)
-        peak = torch.zeros(world,device='cuda')
+        peak = torch.zeros(2,device='cuda')
         peak[r] = torch.cuda.max_memory_allocated()/2**30
         dist.all_reduce(peak)
         if not r:
@@ -167,12 +151,11 @@ def main():
                       epoch=e+1,best=best,config=cfg,revision=revision),out/'last.pt')
             row = [e+1,(totals[0]/totals[1]).item(),acc,best,time.time()-t0,*peak.tolist()]
             print('metrics',row)
-            with metrics.open('a') as f:
+            with (out/'metrics.csv').open('a') as f:
                 print(*row,sep=',',file=f)
         dist.barrier()
     model.load_state_dict(torch.load(out/'best.pt',map_location='cpu',weights_only=True))
     if not r:
-        (out/'world.txt').write_text(str(world))
         np.save(out/'text.npy',model.text.cpu().numpy())
     for part in ['fit','dev','cal','test']:
         ds = data(d,out,cfg,part)
