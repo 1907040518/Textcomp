@@ -23,9 +23,21 @@ def main(out):
     modes.extend((row['method'],float(row['param']),float(row['threshold'] or 0))
                  for row in rows if row['method']!='fixed' or int(row['param'])<=20)
 
+    groups = {}
+    prefix = 'latency'
+    if os.environ.get('SUITE')=='E5':
+        prefix = 'sharing_latency'
+        modes = [('B',None,None)]
+        for g in [1,2,4,8,16,32,cfg[out.name]['classes']]:
+            with np.load(out/f'groups_{g}.npz') as a:
+                groups[g] = torch.as_tensor(a['centers'][a['ids']],device='cuda',dtype=torch.float32)
+            modes.append(('static',g,None))
+
     def forward(x,mode,param,t):
         v = m.features(x)
         s = (v @ m.text.T).transpose(1,2).float()*m.scale
+        if mode=='static':
+            return (s*groups[param]).sum(-1)
         if mode=='B':
             return m.fuse(v,s)[0]
         z = s.mean(-1)
@@ -64,7 +76,7 @@ def main(out):
                                p95_ms=np.percentile(times,95),mean_ms=np.mean(times),
                                extra_MiB=(torch.cuda.max_memory_allocated()-baseline)/2**20))
             print(result[-1])
-    write(out,f'latency_{r}.csv',result)
+    write(out,f'{prefix}_{r}.csv',result)
 
 
 if __name__=='__main__':
